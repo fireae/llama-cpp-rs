@@ -209,6 +209,9 @@ fn main() {
     let llama_src = Path::new(&manifest_dir).join("llama.cpp");
     let build_shared_libs = cfg!(feature = "dynamic-link");
 
+    // Store MSVC include paths for later use with cc::Build
+    let mut msvc_include_paths: Vec<String> = Vec::new();
+
     let build_shared_libs = std::env::var("LLAMA_BUILD_SHARED_LIBS")
         .map(|v| v == "1")
         .unwrap_or(build_shared_libs);
@@ -457,6 +460,8 @@ fn main() {
                     .clang_arg("-isystem")
                     .clang_arg(include_path);
                 debug_log!("Added MSVC include path: {}", include_path);
+                // Store for later use with cc::Build
+                msvc_include_paths.push(include_path.to_string());
             }
         }
 
@@ -501,11 +506,19 @@ fn main() {
         .include(llama_src.join("include"))
         .include(llama_src.join("ggml/include"))
         .include(llama_src.join("vendor"))
+        .include(&manifest_dir)  // Include the manifest directory for stdbool.h on MSVC
         .flag_if_supported("-std=c++17")
         .pic(true);
 
     if matches!(target_os, TargetOs::Windows(WindowsVariant::Msvc)) {
         common_wrapper_build.flag("/std:c++17");
+        common_wrapper_build.flag("/utf-8");  // Use UTF-8 encoding for source files
+        common_wrapper_build.flag("/EHsc");   // Enable C++ exception handling
+        // Add MSVC system include paths
+        for include_path in &msvc_include_paths {
+            common_wrapper_build.include(include_path);
+            debug_log!("Added MSVC include path to cc::Build: {}", include_path);
+        }
     }
 
     // When static-stdcxx is enabled on Android, suppress the cc crate's automatic
